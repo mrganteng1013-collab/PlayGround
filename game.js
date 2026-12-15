@@ -1,0 +1,62 @@
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const mapCanvas=document.getElementById('minimap'),mctx=mapCanvas.getContext('2d');
+let W,H,DPR=Math.min(devicePixelRatio||1,2),running=false;
+function resize(){W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
+const WORLD=2200,keys={},touchDir={x:0,y:0};
+const player={x:1100,y:1100,r:13,hp:100,angle:0,ammo:60,mag:12,cash:1250,inCar:null,reload:0,inv:0};
+let bullets=[],cars=[],civilians=[],enemies=[],police=[],particles=[],wanted=0,wantedTimer=0,camera={x:0,y:0},missionKills=0,time=0;
+const colors=['#cc3f49','#38a4a8','#d59c42','#637dae','#7dc06a','#e9e6df'];
+function rnd(a,b){return a+Math.random()*(b-a)}
+function roadPos(){let choices=[320,760,1200,1640,2080];return choices[Math.floor(Math.random()*choices.length)]+rnd(-60,60)}
+function makeCars(){cars=[];for(let i=0;i<22;i++){let horizontal=i%2===0;cars.push({x:horizontal?rnd(180,2020):roadPos(),y:horizontal?roadPos():rnd(180,2020),a:horizontal?(i%4?0:Math.PI):((i%4?Math.PI/2:-Math.PI/2)),v:rnd(25,70),w:42,h:21,color:colors[i%colors.length],occupied:false,enemy:false,hp:100});}}
+function makePeds(){civilians=[];for(let i=0;i<28;i++){let x=roadPos(),y=roadPos();civilians.push({x,y,a:rnd(0,6.28),speed:rnd(20,38),panic:0,color:['#d1a582','#8a5b42','#e0bc9e'][i%3]})}}
+function makePolice(){police=[]}
+makeCars();makePeds();
+const buildings=[];for(let gx=0;gx<6;gx++)for(let gy=0;gy<6;gy++){let cx=gx*440+220,cy=gy*440+220;buildings.push({x:cx-rnd(100,140),y:cy-rnd(100,140),w:rnd(170,210),h:rnd(170,210),color:['#4b5556','#555b50','#46505c','#626159'][((gx*7+gy*3)%4)]})}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLower='E')enterCar()});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function enterCar(){if(!running)return;if(player.inCar){let c=player.inCar;c.occupied=false;player.inCar=null;player.x=c.x+Math.cos(c.a+Math.PI/2)*35;player.y=c.y+Math.sin(c.a+Math.PI/2)*35;document.getElementById('speed').classList.add('hidden');return}let near=0,candidate=null;for(let c of cars){if(!c.occupied&&dist(player,c)<45){near++;if(!candidate||dist(player,c)<dist(player,candidate))candidate=c}}if(candidate){candidate.occupied=true;player.inCar=candidate;player.x=candidate.x;player.y=candidate.y;document.getElementById('speed').classList.remove('hidden')}}
+const touchKeys={};const stick=document.getElementById('stick'),knob=document.getElementById('knob');let joyId=null;
+function joy(e){let r=stick.getBoundingRect();let t=e.touches?e.touches[0]:e;let cx=r.left+r.width/2,cy=r.top+r.height/2;touchDir.x=clamp((t.clientX-cx)/45,-1,1);touchDir.y=clamp((t.clientY-cy)/45,-1,1);knob.style.transform=`translate(${touchDir.x*32}px,${touchDir.y*32}px)`}stick.addEventListener('touchstart',e=>{joyId=e.touches[0].identifier;joy(e);e.prevent=e?e.preventDefault():null},{passive:false});stick.addEventListener('touchmove',joy,{passive:false});stick.addEventListener('touchend',()=>{touchDir.x=touchDir.y=0;knob.style.transform=''});
+document.getElementById('touchEnter').addEventListener('touchstart',e=>{e.preventDefault();enterCar()});
+document.getElementById('touchShoot').addEventListener('touchstart',e=>{e.preventDefault();keys.j=true});document.getElementById('touchShoot').addEventListener('touchend',()=>keys.j=false);
+function shoot(){if(player.mag<=0){if(player.ammo>0){player.reload=.8;return}return}if(player.reload>0)return;let source=player.inCar||player;let a=source.a;bullets.push({x:source.x+Math.cos(a)*30,y:source.y+Math.sin(a)*30,vx:Math.cos(a)*780,vy:Math.sin(a)*780,life:1.2,from:'player'});player.mag--;document.getElementById('ammo').textContent=`${player.mag} / ${player.ammo}`}
+function startGame(){document.getElementById('start').classList.add('hidden');document.getElementById('gameover').classList.add('hidden');running=true;player.x=1100;player.y=1100;player.hp=100;player.cash=1250;player.inCar=null;wanted=0;missionKills=0;bullets=[];police=[];enemies=[];makeCars();makePeds();updateHUD()}
+document.getElementById('play').onclick=startGame;document.getElementById('retry').onclick=startGame;
+function isBuilding(x,y,r=10){for(let b of buildings){if(x+r>b.x&&x-r<b.x+b.w&&y+r>b.y&&y-r<b.y+b.h)return true}return false}
+function moveCircle(o,dx,dy,r){let nx=clamp(o.x+dx,25,WORLD-25),ny=clamp(o.y+dy,25,WORLD-25);if(!isBuilding(nx,o.y,r))o.x=nx;if(!isBuilding(o.x,ny,r))o.y=ny}
+function damagePlayer(n){if(player.inv>0)return;player.hp-=n;player.inv=.4;if(player.hp<=0){running=false;document.getElementById('gameover').classList.remove('hidden')}}
+function setWanted(n){wanted=clamp(n,0,5);wantedTimer=12;for(let i=0;i<5;i++)document.querySelectorAll('#wanted i')[i].classList.toggle('on',i<wanted)}
+function update(dt){time+=dt;if(!running)return;if(player.reload>0){player.reload-=dt;if(player.reload<=0){let take=Math.min(12-player.mag,player.ammo);player.mag+=take;player.ammo-=take;document.getElementById('ammo').textContent=`${player.mag} / ${player.ammo}`}}player.inv-=dt;
+ let mx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+touchDir.x;let my=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+touchDir.y;
+ if(player.inCar){let c=player.inCar;let gas=(keys.w||keys.arrowup||my<-.2?1:0)-(keys.s||keys.arrowdown||my>.2?1:0);c.v+=gas*170*dt;c.v*=Math.pow(.985,dt*60);c.v=clamp(c.v,-130,260);if(Math.abs(c.v)>2){let steer=(keys.d||keys.arrowright||mx>.3?1:0)-(keys.a||keys.arrowleft||mx<-.3?1:0);c.a+=steer*Math.sign(c.v)*2.3*dt*Math.min(Math.abs(c.v)/80,1)}let dx=Math.cos(c.a)*c.v*dt,dy=Math.sin(c.a)*c.v*dt;if(!isBuilding(c.x+dx,c.y+dy,18)){c.x+=dx;c.y+=dy}else c.v*=-.25;player.x=c.x;player.y=c.y;player.angle=c.a;document.getElementById('speedNum').textContent=Math.round(Math.abs(c.v)*.55);for(let x of cars){if(x!==c&&dist(c,x)<38&&Math.abs(c.v)>80){x.hp-=Math.abs(c.v)*.35;c.v*=.55;if(x.enemy){missionKills++;showToast('TARGET HANCUR')}if(x.enemy&&Math.random()<.5)wanted=Math.max(wanted,2)}}}else{let len=Math.hypot(mx,my)||1;mx/=len;my/=len;let sp=150;if(mx||my){player.angle=Math.atan2(my,mx);moveCircle(player,mx*sp*dt,my*sp*dt,12)}if(keys.j||keys[' ']){if(!player._fire||time-player._fire>.18){shoot();player._fire=time}}if(!player.inCar&&missionKills===0&&time%10<dt){}
+}
+ for(let c of civilians){c.panic>0?c.panic-=dt:c.panic=0;let a=c.a;if(c.panic>0){let d=dist(c,player);if(d<180)a=Math.atan2(c.y-player.y,c.x-player.x)}else if(Math.random()<.003)c.a=rnd(0,6.28);c.x=clamp(c.x+Math.cos(a)*c.speed*dt*(c.panic?2.5:1),30,WORLD-30);c.y=clamp(c.y+Math.sin(a)*c.speed*dt*(c.panic?2.5:1),30,WORLD-30);if(isBuilding(c.x,c.y,6)){c.x-=Math.cos(a)*20;c.y-=Math.sin(a)*20;c.a+=Math.PI}}
+ for(let c of cars){if(!c.occupied&&!c.enemy){c.x+=Math.cos(c.a)*c.v*dt;c.y+=Math.sin(c.a)*c.v*dt;if(c.x<-50)c.x=WORLD+50;if(c.x>WORLD+50)c.x=-50;if(c.y<-50)c.y=WORLD+50;if(c.y>WORLD+50)c.y=-50;if(isBuilding(c.x,c.y,20)){c.a+=Math.PI/2;c.v*=.7}}
+ }
+ for(let b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;if(isBuilding(b.x,b.y,2))b.life=0;for(let c of cars){if(c.enemy&&dist(b,c)<26){c.hp-=25;b.life=0;if(c.hp<=0){c.enemy=false;c.color='#555';c.v=0;missionKills++;player.cash+=250;updateHUD();showToast('TARGET HANCUR');setWanted(Math.max(wanted,2))}}}for(let p of police){if(dist(b,p)<16){p.hp-=25;b.life=0}}}bullets=bullets.filter(b=>b.life>0);
+ if(wanted>0){wantedTimer-=dt;if(wantedTimer<=0){wantedTimer=10;setWanted(wanted-1)}if(police.length<wanted*2){police.push({x:player.x+rnd(-400,400),y:player.y+rnd(-400,400),hp:100,a:0,shot:0})}}for(let p of police){p.a=Math.atan2(player.y-p.y,player.x-p.x);p.x+=Math.cos(p.a)*95*dt;p.y+=Math.sin(p.a)*95*dt;if(isBuilding(p.x,p.y,12)){p.x-=Math.cos(p.a)*20;p.y-=Math.sin(p.a)*20}if(dist(p,player)<240){p.shot-=dt;if(p.shot<=0){p.shot=rnd(.7,1.3);bullets.push({x:p.x,y:p.y,vx:Math.cos(p.a)*620,vy:Math.sin(p.a)*620,life:.8,from:'police'})}}if(p.hp<=0)p.dead=true}police=police.filter(p=>!p.dead&&dist(p,player)<700);
+ for(let b of bullets){if(b.from==='police'&&dist(b,player)<16){b.life=0;damagePlayer(8)}}
+ updateHUD();camera.x=clamp(player.x-W/2,0,WORLD-W);camera.y=clamp(player.y-H/2,0,WORLD-H);
+ let near=cars.some(c=>!c.occupied&&dist(player,c)<48&&!player.inCar)||player.inCar;document.getElementById('interact').classList.toggle('show',near);document.getElementById('interact').innerHTML=player.inCar?'Tekan <b>E</b> untuk keluar':'Tekan <b>E</b> untuk ambil mobil';
+}
+function updateHUD(){document.getElementById('healthFill').style.width=player.hp+'%';document.getElementById('cash').innerHTML='$<span>'+String(player.cash).padStart(7,'0')+'</span>';document.getElementById('missionText').textContent=missionKills<3?`Hancurkan target: ${missionKills}/3`:'Ke markas untuk mengakhiri misi'}
+let toastTimer=0;function showToast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.classList.remove('show'),1800)}
+function draw(){ctx.clearRect(0,0,W,H);ctx.save();ctx.translate(-camera.x,-camera.y);
+ ctx.fillStyle='#7c8b72';ctx.fillRect(0,0,WORLD,WORLD);
+ // asphalt grid roads
+ ctx.fillStyle='#34393a';for(let x=300;x<WORLD;x+=440)ctx.fillRect(x-70,0,140,WORLD);for(let y=300;y<WORLD;y+=440)ctx.fillRect(0,y-70,WORLD,140);
+ ctx.strokeStyle='rgba(224,211,133,.45)';ctx.lineWidth=3;ctx.setLineDash([28,22]);for(let x=300;x<WORLD;x+=440){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,WORLD);ctx.stroke()}for(let y=300;y<WORLD;y+=440){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(WORLD,y);ctx.stroke()}ctx.setLineDash([]);
+ // blocks details
+ for(let b of buildings){ctx.fillStyle='#252a2b';ctx.fillRect(b.x+10,b.y+10,b.w,b.h);ctx.fillStyle=b.color;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle='rgba(255,240,170,.18)';for(let x=b.x+18;x<b.x+b.w-10;x+=34)for(let y=b.y+18;y<b.y+b.h-10;y+=34){ctx.fillRect(x,y,16,10)}ctx.strokeStyle='rgba(0,0,0,.25)';ctx.strokeRect(b.x,b.y,b.w,b.h)}
+ for(let c of civilians){ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.a);ctx.fillStyle=c.color;ctx.fillRect(-4,-5,8,10);ctx.fillStyle='#222';ctx.fillRect(-7,-7,14,3);ctx.restore()}
+ for(let c of cars){ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.a);ctx.fillStyle='#181b1c';ctx.fillRect(-19,-12,38,24);ctx.fillStyle=c.color;ctx.fillRect(-18,-10,36,20);ctx.fillStyle='#9cb3b3';ctx.fillRect(2,-8,11,16);ctx.fillStyle='#171a1b';ctx.fillRect(-14,-12,8,3);ctx.fillRect(8,-12,8,3);ctx.fillRect(-14,9,8,3);ctx.fillRect(8,9,8,3);ctx.restore();if(c.enemy){ctx.strokeStyle='#ff5353';ctx.lineWidth=3;ctx.beginPath();ctx.arc(c.x,c.y,23,0,Math.PI*2);ctx.stroke()}}
+ for(let p of police){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);ctx.fillStyle='#1d3558';ctx.beginPath();ctx.arc(0,0,11,0,6.28);ctx.fill();ctx.fillStyle='#d8d0bd';ctx.fillRect(-3,-13,6,26);ctx.fillStyle='#eff4f5';ctx.fillRect(4,-12,15,4);ctx.restore()}
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.angle);ctx.fillStyle='#263d58';ctx.beginPath();ctx.arc(0,0,13,0,6.28);ctx.fill();ctx.fillStyle='#d4ad8f';ctx.beginPath();ctx.arc(5,0,6,0,6.28);ctx.fill();ctx.fillStyle='#15191b';ctx.fillRect(-5,-10,11,5);ctx.fillStyle='#d7c0a5';ctx.fillRect(10,-3,14,6);ctx.restore();
+ ctx.fillStyle='#ffe66d';for(let b of bullets){ctx.beginPath();ctx.arc(b.x,b.y,3,0,6.28);ctx.fill()}ctx.restore();drawMinimap();}
+function drawMinimap(){mctx.clearRect(0,0,180,180);mctx.save();mctx.translate(90,90);mctx.fillStyle='#272e2f';mctx.beginPath();mctx.arc(0,0,87,0,6.28);mctx.fill();mctx.strokeStyle='#9a9e62';mctx.lineWidth=8;for(let x=-W/2;x<W/2;x+=440){let px=(x-camera.x)*180/W;mctx.beginPath();mctx.moveTo(px,-90);mctx.lineTo(px,90);mctx.stroke()}mctx.fillStyle='#ffd52e';mctx.beginPath();mctx.arc(0,0,5,0,6.28);mctx.fill();mctx.fillStyle='#eb4c58';for(let c of cars.filter(c=>c.enemy)){let dx=(c.x-player.x)*.07,dy=(c.y-player.y)*.07;if(Math.hypot(dx,dy)<86){mctx.beginPath();mctx.arc(dx,dy,3,0,6.28);mctx.fill()}}mctx.restore()}
+let last=performance.now();function loop(t){let dt=Math.min((t-last)/1000,.033);last=t;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+// Spawn mission enemies periodically
+setInterval(()=>{if(!running||missionKills>=3)return;if(enemies.length<3){let c=cars[Math.floor(Math.random()*cars.length)];c.enemy=true;c.hp=100;enemies.push(c)}},2500);
+// autosave no

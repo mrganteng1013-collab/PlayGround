@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>VICE DISTRICT 2D</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div class="top-left">
+    <div id="mission"><span>MISSION</span><b id="missionTitle">Jalanan punya aturan</b><small id="missionText">Hancurkan 3 mobil musuh</small></div>
+  </div>
+  <div class="top-right">
+    <div id="wanted"><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="cash">$<span>0001250</span></div>
+    <div id="weapon"><span id="ammo">12 / 60</span><b>PISTOL</b></div>
+  </div>
+  <div id="vignette"></div>
+  <div id="interact">Tekan <b>E</b> untuk ambil mobil</div>
+  <div id="health"><div id="healthFill"></div><span>♥</span></div>
+  <div id="speed" class="hidden"><span id="speedNum">0</span><small>KM/H</small></div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+  <div id="toast"></div>
+  <div id="start">
+    <div class="logo"><small>VICE</small><strong>DISTRICT</strong><em>2D</em></div>
+    <p>Kota tidak pernah tidur. Buat cerita sendiri.</p>
+    <button id="play">MAIN SEKARANG</button>
+    <div class="keys"><span>WASD / TOMBOL PANAH</span><span>GERAK</span><b>J</b><span>Tembak</span><b>E</b><span>Naik mobil</span></div>
+  </div>
+  <div id="gameover" class="hidden"><h1>BUSTED</h1><p>Misi berakhir</p><button id="retry">COBA LAGI</button></div>
+</div>
+<div id="touch">
+  <div id="stick"><div id="knob"></div></div>
+  <button id="touchShoot" class="action">●</button>
+  <button id="touchEnter" class="action small">E</button>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
